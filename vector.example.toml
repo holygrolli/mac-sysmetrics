@@ -1,0 +1,47 @@
+# Example standalone Vector configuration. Replace endpoint and credentials.
+# The installer generates an equivalent config at ~/.config/vector-process-metrics/vector.toml.
+data_dir = "/tmp/vector-process-metrics"
+
+[sources.host]
+type = "host_metrics"
+collectors = ["cpu", "memory", "process"]
+scrape_interval_secs = 60
+
+# Glob include/exclude filters are case-sensitive. Excludes win over includes.
+[sources.host.process.processes]
+includes = ["Safari", "Terminal", "com.apple.*"]
+excludes = ["*Helper*", "mds_stores"]
+
+[transforms.cpu_memory_only]
+type = "filter"
+inputs = ["host"]
+
+[transforms.cpu_memory_only.condition]
+type = "vrl"
+source = '''
+collector = string!(.tags.collector)
+name = string!(.name)
+process_metric = collector == "process" && includes(["process_cpu_usage", "host_process_cpu_usage", "process_memory_usage", "host_process_memory_usage"], name)
+collector == "cpu" || collector == "memory" || process_metric
+'''
+
+[transforms.minimal_process_labels]
+type = "remap"
+inputs = ["cpu_memory_only"]
+source = '''
+collector = string!(.tags.collector)
+del(.tags.collector)
+if collector == "process" {
+  del(.tags.command)
+}
+'''
+
+[sinks.prometheus]
+type = "prometheus_remote_write"
+inputs = ["minimal_process_labels"]
+endpoint = "https://prometheus.example/api/v1/write"
+
+[sinks.prometheus.auth]
+strategy = "basic"
+user = "your-username"
+password = "your-password"
